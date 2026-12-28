@@ -82,13 +82,27 @@ jobs:
           string(REPLACE "ByteBuffer data{size};" "ByteBuffer data{static_cast<size_t>(size)};" _src "${_src}")
           string(REPLACE "ByteBuffer blob{n};" "ByteBuffer blob{static_cast<size_t>(n)};" _src "${_src}")
           file(WRITE ${_tr} "${_src}")
+
+          # Telefono de 2 GB: reservar unos 210 MiB en vez de unos 1000 MiB
+          function(lm_cambiar archivo viejo nuevo)
+            file(READ ${archivo} _t)
+            string(FIND "${_t}" "${viejo}" _pos)
+            if(_pos EQUAL -1)
+              message(FATAL_ERROR "No encontre '${viejo}' en ${archivo}")
+            endif()
+            string(REPLACE "${viejo}" "${nuevo}" _t "${_t}")
+            file(WRITE ${archivo} "${_t}")
+          endfunction()
+          set(_gfx ${CMAKE_SOURCE_DIR}/extern/aurora/lib/gfx)
+          lm_cambiar(${_gfx}/resources.hpp "UniformBufferSize = 25165824" "UniformBufferSize = 8388608")
+          lm_cambiar(${_gfx}/resources.hpp "VertexBufferSize = 33554432" "VertexBufferSize = 8388608")
+          lm_cambiar(${_gfx}/resources.hpp "IndexBufferSize = 8388608" "IndexBufferSize = 2097152")
+          lm_cambiar(${_gfx}/resources.hpp "StorageBufferSize = 67108864" "StorageBufferSize = 16777216")
+          lm_cambiar(${_gfx}/resources.hpp "MaskBufferSize = 134217728" "MaskBufferSize = 4194304")
+          lm_cambiar(${_gfx}/frame.hpp "StagingBufferCount = FrameSlotCount + 3" "StagingBufferCount = FrameSlotCount + 1")
           """
           cambiar("CMakeLists.txt", "add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)",
                   arreglo + "add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)")
-
-          # Prueba de memoria: no incluir la lista de shaders que se compilan al arrancar
-          cambiar("tools/android/build_apk.sh", 'cp "$root/data/pipelines.bin" "$work/assets/"',
-                  'echo "APK sin lista de precarga de shaders"')
 
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
