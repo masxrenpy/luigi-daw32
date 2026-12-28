@@ -1,0 +1,114 @@
+# Paso 2: compilar la app (sin compilador interno) para 32 bits, solo para ver si abre.
+# Usa la rama android-port de nydal91 y el Dawn compilado en el paso 1 (mismo repositorio).
+name: APK 32 bits
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  NDK_VERSION: "29.0.14206865"
+  BUILD_TOOLS: "37.0.0"
+
+jobs:
+  apk:
+    name: Compilar APK armeabi-v7a
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Descargar el port
+        uses: actions/checkout@v4
+        with:
+          repository: nydal91/luigis-mansion-recompiled
+          ref: 34b43645690f757b3643ff7c05162f3fad85c4ae
+          submodules: recursive
+
+      - name: Descargar Dawn del paso 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download -R "$GITHUB_REPOSITORY" -n dawn-android-arm -D "$RUNNER_TEMP/dawn"
+          ls -lh "$RUNNER_TEMP/dawn"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-linux-androideabi
+
+      - name: Instalar herramientas
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;$NDK_VERSION" "build-tools;$BUILD_TOOLS" "platforms;android-35" >/dev/null
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build zip
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Adaptar el port a 32 bits
+        run: |
+          python3 - <<'PY'
+          def cambiar(archivo, viejo, nuevo):
+              texto = open(archivo).read()
+              if viejo not in texto:
+                  raise SystemExit(f"No encontre '{viejo}' en {archivo}")
+              open(archivo, "w").write(texto.replace(viejo, nuevo))
+
+          # Lector de discos (nod) para ARM de 32 bits
+          nod = "tools/android/build_nod.sh"
+          cambiar(nod, "aarch64-linux-android28-clang", "armv7a-linux-androideabi28-clang")
+          cambiar(nod, "AARCH64_LINUX_ANDROID", "ARMV7_LINUX_ANDROIDEABI")
+          cambiar(nod, "aarch64_linux_android", "armv7_linux_androideabi")
+          cambiar(nod, "aarch64-linux-android", "armv7-linux-androideabi")
+          # El paquete base de nod es de 64 bits: quitar su control de arquitectura
+          cambiar(nod, 'rm -f "$pkg"/lib/libnod.*',
+                  'rm -f "$pkg"/lib/libnod.* "$pkg"/lib/cmake/nod/nodConfigVersion.cmake')
+
+          # ARM de 32 bits tambien es "little endian"
+          cambiar("include/helpers/endian.h", "defined(__aarch64__) ||", "defined(__aarch64__) || defined(__arm__) ||")
+
+          # La APK guarda la libreria en la carpeta de 32 bits
+          cambiar("tools/android/build_apk.sh", "lib/arm64-v8a", "lib/armeabi-v7a")
+
+          # Seguir compilando tras un error, para verlos todos de una vez
+          cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
+          PY
+
+      - name: Compilar nod
+        run: |
+          set -o pipefail
+          tools/android/build_nod.sh 2>&1 | tee nod.log
+
+      - name: Compilar libmain.so
+        run: |
+          set -o pipefail
+          tools/android/build.sh \
+            -DANDROID_ABI=armeabi-v7a \
+            -DAURORA_DAWN_PROVIDER=package \
+            -DAURORA_DAWN_PACKAGE_URL="file://$RUNNER_TEMP/dawn/dawn-android-arm.tar.gz" \
+            2>&1 | tee compilar.log
+
+      - name: Crear APK
+        env:
+          LM_ANDROID_LLVM: none
+        run: |
+          set -o pipefail
+          tools/android/build_apk.sh build/LuigisMansion-armv7-prueba.apk 2>&1 | tee apk.log
+
+      - name: Subir APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-armv7
+          path: build/LuigisMansion-armv7-prueba.apk
+
+      - name: Subir registros
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: registros-apk
+          path: "*.log"
+          if-no-files-found: ignore
