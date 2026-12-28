@@ -1,0 +1,89 @@
+# Paso 1: compilar Dawn para Android de 32 bits (armeabi-v7a).
+# Copia del trabajo "Android" del Workflow oficial de encounter/dawn (release.yml),
+# cambiando la arquitectura. Usa la misma version de Dawn que el port (rama android-port).
+name: Dawn Android 32 bits
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DAWN_REF: 1155e0ed531126f33a1279afa029349651ca1c93
+  NDK_VERSION: "29.0.14206865"
+  SCCACHE_GHA_ENABLED: "true"
+
+jobs:
+  dawn:
+    name: Compilar Dawn armeabi-v7a
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Descargar Dawn
+        uses: actions/checkout@v4
+        with:
+          repository: encounter/dawn
+          ref: ${{ env.DAWN_REF }}
+
+      - name: Cache de compilacion
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Instalar herramientas
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build clang lld libwayland-dev libxkbcommon-dev \
+            libxrandr-dev libxinerama-dev libxcursor-dev mesa-common-dev libx11-xcb-dev
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" >/dev/null
+
+      - name: Compilar protoc (herramienta auxiliar)
+        run: |
+          cmake -S . -B host-protoc -G Ninja -C .github/workflows/dawn-ci.cmake \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          cmake --build host-protoc --target protoc
+
+      - name: Configurar para 32 bits
+        run: |
+          set -o pipefail
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_SYSTEM_NAME=Android \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/$NDK_VERSION/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=armeabi-v7a \
+            -DANDROID_PLATFORM=android-28 \
+            -DCMAKE_SYSTEM_PROCESSOR=armv7-a \
+            -DPROTOC_EXECUTABLE="$GITHUB_WORKSPACE/host-protoc/protoc" \
+            -C .github/workflows/dawn-ci.cmake \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
+            2>&1 | tee configurar.log
+
+      - name: Compilar
+        run: |
+          set -o pipefail
+          cmake --build build -- -k 0 2>&1 | tee compilar.log
+
+      - name: Empaquetar
+        run: |
+          cmake --install build --prefix install
+          tools="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$tools/llvm-strip" --strip-debug install/lib/libwebgpu_dawn.a
+          "$tools/llvm-readelf" -h install/lib/libwebgpu_dawn.a > cabeceras.txt
+          grep -m1 "Class:" cabeceras.txt
+          grep -m1 "Machine:" cabeceras.txt
+          grep -m1 "Class:" cabeceras.txt | grep -q ELF32
+          tar -czf dawn-android-arm.tar.gz -C install .
+
+      - name: Subir Dawn compilado
+        uses: actions/upload-artifact@v4
+        with:
+          name: dawn-android-arm
+          path: dawn-android-arm.tar.gz
+
+      - name: Subir registros
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: registros
+          path: "*.log"
+          if-no-files-found: ignore
