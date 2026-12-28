@@ -26,6 +26,12 @@ jobs:
           repository: encounter/dawn
           ref: ${{ env.DAWN_REF }}
 
+      - name: Corregir error de 32 bits
+        run: |
+          f=src/dawn/native/vulkan/ResourceMemoryAllocatorVk.cpp
+          sed -i 's/dedicatedInfo\.buffer = VK_NULL_HANDLE;/dedicatedInfo.buffer = {};/' "$f"
+          grep -n 'dedicatedInfo.buffer = {};' "$f"
+
       - name: Cache de compilacion
         uses: mozilla-actions/sccache-action@v0.0.9
 
