@@ -74,6 +74,18 @@ jobs:
           # La APK guarda la libreria en la carpeta de 32 bits
           cambiar("tools/android/build_apk.sh", "lib/arm64-v8a", "lib/armeabi-v7a")
 
+          # Dos conversiones de 64 a 32 bits que el compilador rechaza. Se corrigen desde
+          # CMake, porque este restaura extern/aurora antes de aplicar sus parches.
+          arreglo = """
+          set(_tr ${CMAKE_SOURCE_DIR}/extern/aurora/lib/gfx/texture_replacement.cpp)
+          file(READ ${_tr} _src)
+          string(REPLACE "ByteBuffer data{size};" "ByteBuffer data{static_cast<size_t>(size)};" _src "${_src}")
+          string(REPLACE "ByteBuffer blob{n};" "ByteBuffer blob{static_cast<size_t>(n)};" _src "${_src}")
+          file(WRITE ${_tr} "${_src}")
+          """
+          cambiar("CMakeLists.txt", "add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)",
+                  arreglo + "add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)")
+
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
           PY
