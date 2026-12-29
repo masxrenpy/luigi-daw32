@@ -104,6 +104,10 @@ jobs:
           cambiar("CMakeLists.txt", "add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)",
                   arreglo + "add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)")
 
+          # Telefono de 2 GB: no compilar miles de shaders de golpe al arrancar
+          cambiar("tools/android/build_apk.sh", 'cp "$root/data/pipelines.bin" "$work/assets/"',
+                  'echo "APK sin lista de precarga de shaders"')
+
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
           PY
