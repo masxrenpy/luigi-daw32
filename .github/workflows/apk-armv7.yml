@@ -108,6 +108,10 @@ jobs:
           cambiar("tools/android/build_apk.sh", 'cp "$root/data/pipelines.bin" "$work/assets/"',
                   'echo "APK sin lista de precarga de shaders"')
 
+          # Vulkan de PowerVR falla en este telefono: usar OpenGL ES (el port ya lo hace en Adreno)
+          cambiar("src/recomp/main.cpp", 'if (std::strstr(egl, "adreno") || std::strstr(vk, "adreno")) {',
+                  'if (true) {  // prueba: OpenGL ES')
+
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
           PY
