@@ -1,4 +1,4 @@
-# Paso 2: compilar la app (sin compilador interno) para 32 bits, solo para ver si abre.
+# Compila la app para 32 bits. El juego se compila aparte, en la PC (Kit PC).
 # Usa la rama android-port de nydal91 y el Dawn compilado en el paso 1 (mismo repositorio).
 name: APK 32 bits
 
@@ -112,6 +112,21 @@ jobs:
           cambiar("src/recomp/main.cpp", 'if (std::strstr(egl, "adreno") || std::strstr(vk, "adreno")) {',
                   'if (true) {  // prueba: OpenGL ES')
 
+          # Juego compilado en la PC: basta con que module.so exista
+          cambiar("src/setup/module_builder.cpp", "bool moduleUpToDate(const Disc& disc) {",
+                  """bool moduleUpToDate(const Disc& disc) {
+          #if defined(__ANDROID__) && defined(__arm__)
+              std::error_code ec32;
+              return std::filesystem::exists(longPath(modulePath(disc.version())), ec32);
+          #endif""")
+          cambiar("src/setup/module_builder.cpp",
+                  "The bundled compiler (libllvm.so) is missing from the app. Reinstall the app (docs/ANDROID.md).",
+                  "Falta el juego compilado. En la PC ejecuta compilar.bat y luego instalar.bat.")
+
+          # Permite copiar el juego compilado con adb (run-as)
+          cambiar("packaging/android/AndroidManifest.xml", 'android:allowBackup="false"',
+                  'android:allowBackup="false"\n        android:debuggable="true"')
+
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
           PY
@@ -129,6 +144,11 @@ jobs:
             -DAURORA_DAWN_PROVIDER=package \
             -DAURORA_DAWN_PACKAGE_URL="file://$RUNNER_TEMP/dawn/dawn-android-arm.tar.gz" \
             2>&1 | tee compilar.log
+
+      - name: Preparar firma fija (solo para pruebas)
+        run: |
+          echo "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" | base64 -d > "$RUNNER_TEMP/lm.keystore"
+          echo "LM_KEYSTORE=$RUNNER_TEMP/lm.keystore" >> "$GITHUB_ENV"
 
       - name: Crear APK
         env:

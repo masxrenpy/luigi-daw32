@@ -1,0 +1,177 @@
+# Paso 3: crea el kit para compilar el juego en tu PC con Windows.
+# No necesita tu disco: el ISO solo se usa en tu PC.
+name: Kit PC
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kit:
+    name: Preparar kit para Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Descargar el port
+        uses: actions/checkout@v4
+        with:
+          repository: nydal91/luigis-mansion-recompiled
+          ref: 34b43645690f757b3643ff7c05162f3fad85c4ae
+
+      - name: Armar el kit
+        shell: bash
+        run: |
+          set -e
+          llvm="/c/Program Files/LLVM/bin"
+          mkdir -p kit/bin kit/adb kit/datos/include/recomp
+          "$llvm/clang++.exe" -std=c++20 -O2 -D_CRT_SECURE_NO_WARNINGS -I src \
+            src/recompiler/recompiler.cpp tools/recomp/lmrecompile.cpp -o kit/bin/lmrecompile.exe
+          cp "$llvm/clang.exe" "$llvm/ld.lld.exe" kit/bin/
+          cp "$ANDROID_HOME"/platform-tools/{adb.exe,AdbWinApi.dll,AdbWinUsbApi.dll} kit/adb/
+          cp decomp/config/GLME01/symbols.txt decomp/config/GLME01/splits.txt tools/recomp/hooks.txt kit/datos/
+          cp src/recomp/module_rt.cpp kit/datos/
+          cp src/recomp/ctx.h src/recomp/module_abi.h kit/datos/include/recomp/
+
+          cat > kit/compilar.ps1 <<'FIN'
+          # Compila el juego para Android de 32 bits a partir de tu ISO (USA, GLME01)
+          $ErrorActionPreference = 'Stop'
+          Set-Location $PSScriptRoot
+
+          $iso = Get-ChildItem -Filter *.iso | Select-Object -First 1
+          if (-not $iso) { throw "No hay ningun archivo .iso en esta carpeta." }
+          Write-Host "Disco: $($iso.Name)"
+
+          function BE32($b, $o) { [long]$b[$o] * 16777216 + [long]$b[$o+1] * 65536 + [long]$b[$o+2] * 256 + [long]$b[$o+3] }
+          function Leer($f, $pos, $n) {
+              $b = New-Object byte[] $n
+              $null = $f.Seek($pos, 'Begin')
+              if ($f.Read($b, 0, $n) -ne $n) { throw "El ISO esta incompleto." }
+              return ,$b
+          }
+
+          $f = [IO.File]::OpenRead($iso.FullName)
+          try {
+              $cab = Leer $f 0 0x440
+              $id = [Text.Encoding]::ASCII.GetString($cab, 0, 6)
+              if ($id -ne 'GLME01') { throw "Este disco es '$id'; se necesita GLME01 (USA) en formato ISO." }
+              $pos = BE32 $cab 0x420
+              $h = Leer $f $pos 0x100
+              $tam = 0x100
+              for ($i = 0; $i -lt 18; $i++) {
+                  $fin = (BE32 $h (4 * $i)) + (BE32 $h (0x90 + 4 * $i))
+                  if ($fin -gt $tam) { $tam = $fin }
+              }
+              $dol = Leer $f $pos $tam
+          } finally { $f.Close() }
+
+          Remove-Item -Recurse -Force trabajo -ErrorAction SilentlyContinue
+          $null = New-Item -ItemType Directory -Force trabajo\src, trabajo\obj, salida
+          [IO.File]::WriteAllBytes("$PSScriptRoot\trabajo\main.dol", $dol)
+
+          Write-Host "Traduciendo el codigo del juego..."
+          & .\bin\lmrecompile.exe --dol trabajo\main.dol --version GLME01 --symbols datos\symbols.txt --splits datos\splits.txt --hooks datos\hooks.txt --out trabajo\src
+          if ($LASTEXITCODE -ne 0) { throw "Fallo la traduccion." }
+          Copy-Item datos\module_rt.cpp trabajo\src
+
+          $opc = '--target=armv7a-linux-androideabi28', '-mcpu=cortex-a53', '-mfpu=neon-fp-armv8', '-std=c++20', '-O2',
+              '-fPIC', '-fvisibility=hidden', '-ffreestanding', '-nostdinc', '-fno-exceptions', '-fno-rtti',
+              '-fno-threadsafe-statics', '-fno-math-errno', '-fno-stack-protector', '-ffp-contract=off',
+              '-funwind-tables', '-fsigned-char', '-Wno-unused-label', '-Wno-unused-variable', '-Idatos\include'
+
+          $fuentes = @(Get-ChildItem trabajo\src\*.cpp)
+          $objetos = @()
+          $n = 0
+          foreach ($s in $fuentes) {
+              $n++
+              Write-Host "Compilando $n de $($fuentes.Count): $($s.Name)"
+              $o = "trabajo\obj\$($s.BaseName).o"
+              & .\bin\clang.exe --driver-mode=g++ @opc -c "trabajo\src\$($s.Name)" -o $o
+              if ($LASTEXITCODE -ne 0) { throw "Fallo al compilar $($s.Name)." }
+              $objetos += $o
+          }
+
+          Write-Host "Enlazando..."
+          & .\bin\ld.lld.exe -shared -nostdlib --eh-frame-hdr -Bsymbolic -z defs -z noexecstack -z now -O1 --hash-style=both -soname lm_game_module.so -o salida\module.so @objetos
+          if ($LASTEXITCODE -ne 0) { throw "Fallo al enlazar." }
+
+          Remove-Item -Recurse -Force trabajo
+          Write-Host ""
+          Write-Host "LISTO: salida\module.so"
+          FIN
+          cat > kit/compilar.bat <<'FIN'
+          @echo off
+          powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0compilar.ps1"
+          echo.
+          pause
+          FIN
+          cat > kit/instalar.bat <<'FIN'
+          @echo off
+          cd /d "%~dp0"
+          set APP=dev.lmport.luigismansion
+          if not exist salida\module.so goto falta
+          adb\adb.exe get-state >nul 2>&1
+          if errorlevel 1 goto sintel
+          echo Copiando el juego compilado...
+          adb\adb.exe push salida\module.so /data/local/tmp/lm_module.so
+          if errorlevel 1 goto error
+          adb\adb.exe shell run-as %APP% mkdir -p files/game/GLME01
+          if errorlevel 1 goto error
+          adb\adb.exe shell run-as %APP% rm -f files/game/GLME01/module.so
+          adb\adb.exe shell run-as %APP% cp /data/local/tmp/lm_module.so files/game/GLME01/module.so
+          if errorlevel 1 goto error
+          adb\adb.exe shell run-as %APP% chmod 500 files/game/GLME01/module.so
+          adb\adb.exe shell rm /data/local/tmp/lm_module.so
+          echo.
+          echo Copiando tu ISO a la carpeta Download del telefono (tarda varios minutos)...
+          for %%F in (*.iso) do adb\adb.exe push "%%F" /sdcard/Download/LuigisMansion.iso
+          if errorlevel 1 goto error
+          echo.
+          echo LISTO. Abre la app y elige Download/LuigisMansion.iso en "USA disc".
+          goto fin
+          :falta
+          echo Primero ejecuta compilar.bat
+          goto fin
+          :sintel
+          echo No se ve el telefono. Conectalo por USB, activa la depuracion USB y acepta el aviso.
+          goto fin
+          :error
+          echo Algo fallo. Envia una foto de esta ventana.
+          :fin
+          echo.
+          pause
+          FIN
+          sed -i 's/$/\r/' kit/*.bat
+
+      - name: Probar el kit con un disco falso
+        shell: bash
+        run: |
+          set -e
+          cp -r kit prueba
+          python - <<'FIN'
+          import re, struct
+          lo, hi = 0xFFFFFFFF, 0
+          for l in open('prueba/datos/symbols.txt'):
+              m = re.match(r'\S+ = \.(init|text):0x([0-9A-F]+);.*?size:0x([0-9A-F]+)', l)
+              if m:
+                  a = int(m[2], 16)
+                  lo, hi = min(lo, a), max(hi, a + int(m[3], 16))
+          n = hi - lo
+          h = bytearray(0x100)
+          struct.pack_into('>I', h, 0, 0x100)
+          struct.pack_into('>I', h, 0x48, lo)
+          struct.pack_into('>I', h, 0x90, n)
+          iso = bytearray(0x1000)
+          iso[0:6] = b'GLME01'
+          struct.pack_into('>I', iso, 0x420, 0x1000)
+          open('prueba/falso.iso', 'wb').write(iso + h + struct.pack('>I', 0x4E800020) * (n // 4))
+          FIN
+          powershell -NoProfile -ExecutionPolicy Bypass -File prueba/compilar.ps1
+          ls -l prueba/salida/module.so
+
+      - name: Subir kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: kit-pc
+          path: kit
