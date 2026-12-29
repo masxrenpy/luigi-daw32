@@ -26,7 +26,7 @@ jobs:
           set -e
           llvm="/c/Program Files/LLVM/bin"
           mkdir -p kit/bin kit/adb kit/datos/include/recomp
-          "$llvm/clang++.exe" -std=c++20 -O2 -D_CRT_SECURE_NO_WARNINGS -I src \
+          "$llvm/clang++.exe" -std=c++20 -O2 -D_CRT_SECURE_NO_WARNINGS -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -I src \
             src/recompiler/recompiler.cpp tools/recomp/lmrecompile.cpp -o kit/bin/lmrecompile.exe
           cp "$llvm/clang.exe" "$llvm/ld.lld.exe" kit/bin/
           cp "$ANDROID_HOME"/platform-tools/{adb.exe,AdbWinApi.dll,AdbWinUsbApi.dll} kit/adb/
