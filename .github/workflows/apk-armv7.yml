@@ -140,6 +140,26 @@ jobs:
               validate(slots[1], GameVersion::PAL);
               std::printf("[setup] disco USA: %s %s\\n", slots[0].valid ? "valido" : "no valido", slots[0].message.c_str());""")
 
+          # Diagnostico del cierre: registros, objeto y pila de llamadas del juego
+          cambiar("src/recomp/runtime.cpp",
+                  '    fatal("call to %08X: no function starts there (lr=%08X)", addr, c.lr);',
+                  """    for (int i = 0; i < 32; i += 4)
+                  std::fprintf(stderr, "[diag] r%d-%d: %08X %08X %08X %08X\\n", i, i + 3, c.r[i], c.r[i + 1], c.r[i + 2], c.r[i + 3]);
+              for (int i : {3, 12, 26, 27, 28, 29, 30, 31}) {
+                  const u32 p = c.r[i];
+                  if ((p >> 24) != 0x80 && (p >> 24) != 0x81) continue;
+                  std::fprintf(stderr, "[diag] mem r%d=%08X:", i, p);
+                  for (u32 k = 0; k < 32; k += 4) std::fprintf(stderr, " %08X", rd32(p + k));
+                  std::fprintf(stderr, "\\n");
+              }
+              std::fprintf(stderr, "[diag] mem 0: %08X %08X\\n", rd32(0x80000000u), rd32(0x80000004u));
+              std::string guestSymbolize(u32 addr);
+                  u32 sp = c.r[1];
+              for (int i = 0; i < 16 && (sp >> 24) == 0x80; i++, sp = rd32(sp))
+                  std::fprintf(stderr, "[diag] pila %d: %s\\n", i, guestSymbolize(rd32(sp + 4)).c_str());
+              std::fflush(stderr);
+              fatal("call to %08X: no function starts there (lr=%08X)", addr, c.lr);""")
+
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
           PY
