@@ -127,6 +127,19 @@ jobs:
           cambiar("packaging/android/AndroidManifest.xml", 'android:allowBackup="false"',
                   'android:allowBackup="false"\n        android:debuggable="true"')
 
+          # Sin explorador: usar el ISO que instalar.bat copia en la carpeta de la app
+          cambiar("src/setup/setup.cpp", "    validate(slots[0], GameVersion::USA);\n    validate(slots[1], GameVersion::PAL);",
+                  """#if defined(__ANDROID__) && defined(__arm__)
+              {
+                  const char* fijo = "/sdcard/Android/data/dev.lmport.luigismansion/files/game.iso";
+                  if (std::ifstream(fijo, std::ios::binary).good()) slots[0].path = fijo;
+                  std::printf("[setup] ISO fijo: %s\\n", slots[0].path == fijo ? "encontrado" : "no encontrado");
+              }
+          #endif
+              validate(slots[0], GameVersion::USA);
+              validate(slots[1], GameVersion::PAL);
+              std::printf("[setup] disco USA: %s %s\\n", slots[0].valid ? "valido" : "no valido", slots[0].message.c_str());""")
+
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
           PY
