@@ -100,6 +100,8 @@ jobs:
           lm_cambiar(${_gfx}/resources.hpp "StorageBufferSize = 67108864" "StorageBufferSize = 16777216")
           lm_cambiar(${_gfx}/resources.hpp "MaskBufferSize = 134217728" "MaskBufferSize = 4194304")
           lm_cambiar(${_gfx}/frame.hpp "StagingBufferCount = FrameSlotCount + 3" "StagingBufferCount = FrameSlotCount + 1")
+          # Revisar las texturas viejas cada 32 cuadros en vez de en cada cuadro
+          lm_cambiar(${CMAKE_SOURCE_DIR}/extern/aurora/lib/gx/texture.cpp "sweep_object_caches();" "if ((s_frameCount & 31) == 0) sweep_object_caches();")
           """
           cambiar("CMakeLists.txt", "add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)",
                   arreglo + "add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)")
@@ -214,6 +216,18 @@ jobs:
 
           # Conservar los nombres de funciones para poder medir el rendimiento
           cambiar("tools/android/build_apk.sh", "bin/llvm-strip \\", "bin/llvm-strip --strip-debug \\")
+
+          # Rendimiento: dibujar siempre a media resolucion (0.5x)
+          cambiar("src/recomp/menu.cpp",
+                  'VISetFrameBufferScale(float(rs));\n    std::printf("[settings] render resolution %dx\\n", rs);',
+                  'VISetFrameBufferScale(0.5f);\n    std::printf("[settings] render resolution 0.5x (fija)\\n");')
+
+          # Rendimiento: usar el conversor de audio de SDL (el filtro propio costaba un 8% de CPU)
+          cambiar("src/recomp/audio_out.cpp", "as.sincResampler", "false")
+
+          # Rendimiento: usar el memcpy de Android (optimizado) en vez del que trae Rust con nod
+          cambiar(nod, "# Same layout as nod",
+                  '"$ANDROID_NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy --localize-symbol=memcpy --localize-symbol=memmove --localize-symbol=memset --localize-symbol=memcmp "$src/target/armv7-linux-androideabi/release/libnod.a"\n\n# Same layout as nod')
 
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
