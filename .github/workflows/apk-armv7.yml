@@ -177,6 +177,27 @@ jobs:
               std::fflush(stderr);
           """)
 
+          # Reservas fijas de 512 KB (JKRSolidHeap): anotarlas y duplicarlas
+          cambiar("src/recomp/tags.cpp", "HLE(alloc__10JKRExpHeapFUli) {",
+                  """HLE(create__12JKRSolidHeapFUlP7JKRHeapb) {
+              std::string guestSymbolize(u32 addr);
+              const u32 size = c.r[3], parent = c.r[4], flag = c.r[5], lr = c.lr;
+              const bool grande = size >= 0x70000u && size <= 0x80000u;
+              if (grande) c.r[3] = size * 2;
+              callOriginal(c, "create__12JKRSolidHeapFUlP7JKRHeapb");
+              if (grande && c.r[3] == 0) {  // no cabe: volver al tamano original
+                  c.r[3] = size;
+                  c.r[4] = parent;
+                  c.r[5] = flag;
+                  callOriginal(c, "create__12JKRSolidHeapFUlP7JKRHeapb");
+                  log("[heap32] solid %u: NO se pudo duplicar", size);
+              }
+              log("[heap32] solid %u (x2 %d) padre %08X -> %08X desde %s", size, int(grande), parent, c.r[3],
+                  guestSymbolize(lr).c_str());
+          }
+
+          HLE(alloc__10JKRExpHeapFUli) {""")
+
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
           PY
