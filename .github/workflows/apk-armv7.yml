@@ -182,7 +182,7 @@ jobs:
                   """HLE(create__12JKRSolidHeapFUlP7JKRHeapb) {
               std::string guestSymbolize(u32 addr);
               const u32 size = c.r[3], parent = c.r[4], flag = c.r[5], lr = c.lr;
-              const bool grande = size >= 0x70000u && size <= 0x80000u;
+              const bool grande = false;  // duplicar empeoraba: el cielo se llevaba el espacio
               if (grande) c.r[3] = size * 2;
               callOriginal(c, "create__12JKRSolidHeapFUlP7JKRHeapb");
               if (grande && c.r[3] == 0) {  // no cabe: volver al tamano original
@@ -197,6 +197,20 @@ jobs:
           }
 
           HLE(alloc__10JKRExpHeapFUli) {""")
+
+          # El cielo se cargaba dentro del monton del modelo y lo llenaba: usar su monton padre
+          cambiar("src/recomp/unused_assets.cpp",
+                  '    callOriginal(c, "fn_8002F4DC");\n    sSkyLoading = false;',
+                  """    const u32 actual = rd32(VA(0x804D94F4));  // JKRHeap::sCurrentHeap
+              const bool enSolido = actual >= 0x80000000u && actual < 0x81800000u && rd32(actual) == VA(0x8039398C);
+              if (enSolido) {
+                  const u32 padre = rd32(actual + 4);
+                  log("[heap32] cielo: monton actual %08X es de tamano fijo; se usa el padre %08X", actual, padre);
+                  wr32(VA(0x804D94F4), padre);
+              }
+              callOriginal(c, "fn_8002F4DC");
+              if (enSolido) wr32(VA(0x804D94F4), actual);
+              sSkyLoading = false;""")
 
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
