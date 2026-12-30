@@ -101,6 +101,10 @@ jobs:
           lm_cambiar(${_gfx}/resources.hpp "MaskBufferSize = 134217728" "MaskBufferSize = 4194304")
           lm_cambiar(${_gfx}/frame.hpp "StagingBufferCount = FrameSlotCount + 3" "StagingBufferCount = FrameSlotCount + 1")
           # Revisar las texturas viejas cada 32 cuadros en vez de en cada cuadro
+          # Interruptor "Luces": limitar cuantas luces calcula el shader
+          set(_si ${CMAKE_SOURCE_DIR}/extern/aurora/lib/gx/shader_info.cpp)
+          lm_cambiar(${_si} "static void fill_uniform(ByteBuffer& buf" "int lm_luces_max = 8;\nstatic u32 lm_limitar(u32 m) {\n  u32 r = 0;\n  for (int k = 0; k < lm_luces_max && m != 0; ++k) { r |= m & (~m + 1u); m &= m - 1u; }\n  return r;\n}\nstatic void fill_uniform(ByteBuffer& buf")
+          lm_cambiar(${_si} "buf.append<u32>(g_gxState.colorChannelState[i].lightMask.to_ulong());" "buf.append<u32>(lm_limitar(g_gxState.colorChannelState[i].lightMask.to_ulong()));")
           lm_cambiar(${CMAKE_SOURCE_DIR}/extern/aurora/lib/gx/texture.cpp "sweep_object_caches();" "if ((s_frameCount & 31) == 0) sweep_object_caches();")
           """
           cambiar("CMakeLists.txt", "add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)",
@@ -228,6 +232,33 @@ jobs:
           # Rendimiento: usar el memcpy de Android (optimizado) en vez del que trae Rust con nod
           cambiar(nod, "# Same layout as nod",
                   '"$ANDROID_NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy --localize-symbol=memcpy --localize-symbol=memmove --localize-symbol=memset --localize-symbol=memcmp "$src/target/armv7-linux-androideabi/release/libnod.a"\n\n# Same layout as nod')
+
+          # Interruptores de rendimiento en el menu: sin sombras y menos luces
+          cambiar("src/port/settings.h", "    int targetFps = 30;         // kMinFps..kMaxFps",
+                  "    bool lmSinSombras = false;\n    int lmLuces = 0;  // 0 todas, 1 solo dos, 2 ninguna\n    int targetFps = 30;         // kMinFps..kMaxFps")
+          cambiar("src/port/settings.cpp", 'num("video", "resolution_scale", v.resolutionScale),',
+                  'num("video", "resolution_scale", v.resolutionScale),\n        flag("video", "lm_sin_sombras", v.lmSinSombras),\n        num("video", "lm_luces", v.lmLuces),')
+          cambiar("src/recomp/hle_gx.cpp",
+                  "bool dropDraw() { return gx::g_discardDraws && !sInDisplayList; }",
+                  """bool dropDraw() {
+              if (sInDisplayList) return false;
+              // Sin sombras: no dibujar nada en la pasada del mapa de sombras (lbl_804D8080)
+              return gx::g_discardDraws || (port::settings().video.lmSinSombras && rd32(VA(0x804D8080)) != 0);
+          }""")
+          cambiar("src/recomp/menu.cpp", "#include <string>\n",
+                  "#include <string>\nnamespace aurora::gx { extern int lm_luces_max; }\n")
+          cambiar("src/recomp/menu.cpp", "    VISetFrameBufferScale(0.5f);",
+                  "    const int lmL = port::settings().video.lmLuces;\n    aurora::gx::lm_luces_max = lmL == 1 ? 2 : lmL == 2 ? 0 : 8;\n    VISetFrameBufferScale(0.5f);")
+          cambiar("src/recomp/menu.cpp", '    ImGui::SeparatorText("Resolution and display");\n',
+                  """    ImGui::SeparatorText("Rendimiento (Redmi)");
+              sDirty |= recomp::menu::Checkbox("Sin sombras", &v.lmSinSombras);
+              static const char* const kLuces[] = {"Todas", "Solo 2", "Ninguna"};
+              if (combo("Luces", v.lmLuces, kLuces, 3)) {
+                  sDirty = true;
+                  applyResolution();
+              }
+              ImGui::SeparatorText("Resolution and display");
+          """)
 
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
