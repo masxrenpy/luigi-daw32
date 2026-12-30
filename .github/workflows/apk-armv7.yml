@@ -212,6 +212,9 @@ jobs:
               if (enSolido) wr32(VA(0x804D94F4), actual);
               sSkyLoading = false;""")
 
+          # Conservar los nombres de funciones para poder medir el rendimiento
+          cambiar("tools/android/build_apk.sh", "bin/llvm-strip \\", "bin/llvm-strip --strip-debug \\")
+
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
           PY
