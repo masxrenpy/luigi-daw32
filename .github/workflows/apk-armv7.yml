@@ -413,6 +413,32 @@ jobs:
               }
           """)
 
+          # Rectangulo negro: omitir la vista pequena que el juego dibuja en medio de la pantalla
+          # (fn_800116CC, llamada desde 80011738) para una copia a media resolucion
+          cambiar("src/port/settings.h", "    bool lmSalto = true;\n", "    bool lmSalto = true;\n    bool lmSinSubvista = true;\n")
+          cambiar("src/port/settings.cpp", 'flag("video", "lm_salto_cuadros", v.lmSalto),',
+                  'flag("video", "lm_salto_cuadros", v.lmSalto),\n        flag("video", "lm_sin_subvista", v.lmSinSubvista),')
+          cambiar(gxc, "unsigned zop = 0;\n", "unsigned zop = 0;\nbool subvista = false;\nbool avisoSubvista = false;\n")
+          cambiar(gxc, "    return gx::g_discardDraws || (port::settings().video.lmSinSombras",
+                  "    return lmtraza::subvista || gx::g_discardDraws || (port::settings().video.lmSinSombras")
+          cambiar(gxc, "    sVp.wd = farg(c, 3);\n",
+                  """    sVp.wd = farg(c, 3);
+              lmtraza::subvista = port::settings().video.lmSinSubvista && farg(c, 3) < 600.0f && farg(c, 4) < 440.0f &&
+                                  guestChain(c).find("<80011738<") != std::string::npos;
+              if (lmtraza::subvista && !lmtraza::avisoSubvista) {
+                  lmtraza::avisoSubvista = true;
+                  log("[sub] vista recortada omitida: %.0f %.0f %.0f %.0f", farg(c, 1), farg(c, 2), farg(c, 3), farg(c, 4));
+              }
+          """)
+          # La copia de esa vista se hace igual (la textura debe existir), pero sin borrar nada
+          cambiar(gxc, "    if (dropDraw()) return;\n    if (!isCopyDest(phys(c.r[3]))) {",
+                  "    const bool sub = lmtraza::subvista;\n    lmtraza::subvista = false;\n    if (dropDraw()) return;\n    if (!isCopyDest(phys(c.r[3]))) {")
+          cambiar(gxc, "    GXCopyTex(hostp(c.r[3]), GXBool(c.r[4]));\n",
+                  "    GXCopyTex(hostp(c.r[3]), sub ? GX_FALSE : GXBool(c.r[4]));\n")
+          cambiar(gxc, "    lmtraza::numero = 0;\n", "    lmtraza::numero = 0;\n    lmtraza::subvista = false;\n")
+          cambiar("src/recomp/menu.cpp", '    ImGui::SeparatorText("Rectangulo negro (prueba)");\n',
+                  '    ImGui::SeparatorText("Rectangulo negro (prueba)");\n    sDirty |= recomp::menu::Checkbox("Quitar rectangulo negro", &v.lmSinSubvista);\n')
+
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
           PY
