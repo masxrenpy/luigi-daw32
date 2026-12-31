@@ -342,6 +342,52 @@ jobs:
           cambiar("src/recomp/menu.cpp", '    recomp::menu::Checkbox("Quitar cuadro de profundidad", &recomp::lmtraza::sinCuadroZ);\n',
                   '    recomp::menu::Checkbox("Ocultar todo el 2D", &recomp::lmtraza::sin2d);\n    recomp::menu::Checkbox("Ocultar modelos 3D", &recomp::lmtraza::sin3d);\n    ImGui::SliderInt("Ocultar pieza 2D", &recomp::lmtraza::cual, 0, 40);\n')
 
+          # Buscador por mitades: que modelo dibuja el rectangulo negro
+          cambiar(gxc, "bool saltando = false;\n",
+                  "bool saltando = false;\nbool buscando = false;\nint desdeDl = 0, hastaDl = 0, totalDl = 0, numDl = 0;\n")
+          cambiar(gxc, "    lmtraza::saltando = false;\n    if (lmtraza::sin3d) return;\n",
+                  """    lmtraza::saltando = false;
+              const int i = lmtraza::numDl++;
+              if (hudTraceOn()) log("[hud] f%u modelo %d dir %08X tam %u %s", sDiagFrame, i, c.r[3], c.r[4], guestChain(c).c_str());
+              if (lmtraza::sin3d) return;
+              if (lmtraza::buscando && i >= lmtraza::desdeDl && i < (lmtraza::desdeDl + lmtraza::hastaDl + 1) / 2) return;
+          """)
+          cambiar(gxc, "    lmtraza::numero = 0;\n",
+                  "    lmtraza::numero = 0;\n    if (lmtraza::numDl > 0) lmtraza::totalDl = lmtraza::numDl;\n    lmtraza::numDl = 0;\n")
+          cambiar("src/recomp/menu.cpp", "extern int cual; }\n",
+                  "extern int cual; extern bool buscando; extern int desdeDl, hastaDl, totalDl, numDl; }\n")
+          cambiar("src/recomp/menu.cpp",
+                  '    recomp::menu::Checkbox("Ocultar todo el 2D", &recomp::lmtraza::sin2d);\n    recomp::menu::Checkbox("Ocultar modelos 3D", &recomp::lmtraza::sin3d);\n    ImGui::SliderInt("Ocultar pieza 2D", &recomp::lmtraza::cual, 0, 40);\n',
+                  """    {
+                  namespace t = recomp::lmtraza;
+                  bool cambio = false;
+                  if (ImGui::Button("Empezar busqueda")) {
+                      t::buscando = true;
+                      t::desdeDl = 0;
+                      t::hastaDl = t::totalDl;
+                      cambio = true;
+                  }
+                  if (t::buscando) {
+                      const int medio = (t::desdeDl + t::hastaDl + 1) / 2;
+                      ImGui::Text("Oculto: %d a %d  (quedan %d)", t::desdeDl, medio - 1, t::hastaDl - t::desdeDl);
+                      if (t::hastaDl - t::desdeDl > 1) {
+                          if (ImGui::Button("Desaparecio")) {
+                              t::hastaDl = medio;
+                              cambio = true;
+                          }
+                          if (ImGui::Button("Sigue ahi")) {
+                              t::desdeDl = medio;
+                              cambio = true;
+                          }
+                      } else {
+                          ImGui::Text("FIN: modelo %d. Se fue el rectangulo?", t::desdeDl);
+                      }
+                      if (ImGui::Button("Terminar busqueda")) t::buscando = false;
+                  }
+                  if (cambio) std::printf("[busca] desde %d hasta %d de %d\\n", t::desdeDl, t::hastaDl, t::totalDl);
+              }
+          """)
+
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
           PY
