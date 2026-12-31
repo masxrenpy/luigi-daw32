@@ -231,7 +231,7 @@ jobs:
 
           # Rendimiento: usar el memcpy de Android (optimizado) en vez del que trae Rust con nod
           cambiar(nod, "# Same layout as nod",
-                  '"$ANDROID_NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy --localize-symbol=memcpy --localize-symbol=memmove --localize-symbol=memset --localize-symbol=memcmp "$src/target/armv7-linux-androideabi/release/libnod.a"\n\n# Same layout as nod')
+                  '"$ANDROID_NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy --localize-symbol=memcpy --localize-symbol=memmove --localize-symbol=memset --localize-symbol=memcmp --localize-symbol=__aeabi_memcpy --localize-symbol=__aeabi_memcpy4 --localize-symbol=__aeabi_memcpy8 --localize-symbol=__aeabi_memmove --localize-symbol=__aeabi_memmove4 --localize-symbol=__aeabi_memmove8 --localize-symbol=__aeabi_memset --localize-symbol=__aeabi_memset4 --localize-symbol=__aeabi_memset8 --localize-symbol=__aeabi_memclr --localize-symbol=__aeabi_memclr4 --localize-symbol=__aeabi_memclr8 "$src/target/armv7-linux-androideabi/release/libnod.a"\n\n# Same layout as nod')
 
           # Interruptores de rendimiento en el menu: sin sombras y menos luces
           cambiar("src/port/settings.h", "    int targetFps = 30;         // kMinFps..kMaxFps",
@@ -284,199 +284,57 @@ jobs:
                   'log("[frame] %u presents, %u retraces", presents, viRetraceCount());',
                   'log("[frame] %u presents, %u retraces, %u logicos", presents, viRetraceCount(), skip::guestFrames());')
 
-          # Diagnostico del rectangulo negro
+          # Correcciones graficas
           gxc = "src/recomp/hle_gx.cpp"
+          cambiar("src/port/settings.h", "    bool lmSalto = true;\n",
+                  "    bool lmSalto = true;\n    bool lmSinSubvista = true;\n    bool lmSinDestellos = true;\n")
+          cambiar("src/port/settings.cpp", 'flag("video", "lm_salto_cuadros", v.lmSalto),',
+                  'flag("video", "lm_salto_cuadros", v.lmSalto),\n        flag("video", "lm_sin_subvista", v.lmSinSubvista),\n        flag("video", "lm_sin_destellos", v.lmSinDestellos),')
           cambiar(gxc, "namespace recomp {\nnamespace {",
-                  "namespace recomp::lmtraza {\nbool pedido = false;\nbool sinCuadroZ = false;\nunsigned zop = 0;\n}\n\nnamespace recomp {\nnamespace {")
-          cambiar(gxc, "return gx::g_discardDraws || (port::settings().video.lmSinSombras && rd32(VA(0x804D8080)) != 0);",
-                  "return gx::g_discardDraws || (port::settings().video.lmSinSombras && rd32(VA(0x804D8080)) != 0) ||\n           (lmtraza::sinCuadroZ && lmtraza::zop != 0);")
-          cambiar(gxc, "static bool hudTraceOn() {\n",
-                  """static bool hudTraceOn() {
-              static u32 desde = ~0u - 16;
-              if (lmtraza::pedido) {
-                  lmtraza::pedido = false;
-                  desde = sDiagFrame + 90;
-                  log("[hud] registro pedido: empieza en el cuadro %u", desde);
-              }
-              if (sDiagFrame >= desde && sDiagFrame < desde + 6) return true;
-          """)
-          cambiar(gxc, '    indNoteDraw(c, "begin");\n    sInBegin = true;',
-                  '    if (hudTraceOn())\n        log("[hud] f%u begin prim %u n %u tipo %u vp(%.0f,+%.0f) z %u %s", sDiagFrame, c.r[3], c.r[5], unsigned(sProj.type),\n            sVp.left, sVp.wd, lmtraza::zop, guestChain(c).c_str());\n    indNoteDraw(c, "begin");\n    sInBegin = true;')
-          cambiar(gxc, "GXHLE(GXSetZTexture) { GXSetZTexture(GXZTexOp(c.r[3]), GXTexFmt(c.r[4]), c.r[5]); }",
-                  'GXHLE(GXSetZTexture) {\n    lmtraza::zop = c.r[3];\n    if (hudTraceOn()) log("[hud] f%u ztexture op %u fmt %u %s", sDiagFrame, c.r[3], c.r[4], guestChain(c).c_str());\n    GXSetZTexture(GXZTexOp(c.r[3]), GXTexFmt(c.r[4]), c.r[5]);\n}')
-          cambiar("src/recomp/menu.cpp", "namespace aurora::gx { extern int lm_luces_max; }\n",
-                  "namespace aurora::gx { extern int lm_luces_max; }\nnamespace recomp::lmtraza { extern bool pedido; extern bool sinCuadroZ; }\n")
-          cambiar("src/recomp/menu.cpp", '    ImGui::SeparatorText("Rendimiento (Redmi)");\n',
-                  '    ImGui::SeparatorText("Rectangulo negro (prueba)");\n    recomp::menu::Checkbox("Quitar cuadro de profundidad", &recomp::lmtraza::sinCuadroZ);\n    if (ImGui::Button("Registrar dibujos")) recomp::lmtraza::pedido = true;\n    ImGui::SeparatorText("Rendimiento (Redmi)");\n')
+                  "namespace recomp {\nnamespace {\nbool lmSubvista = false;  // dentro de la vista pequena que se omite\nbool lmSaltando = false;  // vertices de un destello que no se dibuja")
+          cambiar(gxc, "    return gx::g_discardDraws || (port::settings().video.lmSinSombras",
+                  "    return lmSubvista || gx::g_discardDraws || (port::settings().video.lmSinSombras")
 
-          # Buscar la pieza que dibuja el rectangulo negro
-          cambiar(gxc, "unsigned zop = 0;\n",
-                  "unsigned zop = 0;\nbool sin2d = false;\nbool sin3d = false;\nint cual = 0;\nint numero = 0;\nbool saltando = false;\n")
-          cambiar(gxc, "static bool hudTraceOn() {\n",
-                  "static std::string lmDatos;\nstatic bool hudTraceOn() {\n")
+          # Rectangulo negro: vista pequena en medio de la pantalla (fn_800116CC, llamada desde 80011738)
+          cambiar(gxc, "    sVp.wd = farg(c, 3);\n",
+                  """    sVp.wd = farg(c, 3);
+              lmSubvista = port::settings().video.lmSinSubvista && farg(c, 3) < 600.0f && farg(c, 4) < 440.0f &&
+                           guestChain(c).find("<80011738<") != std::string::npos;
+          """)
+          # Su copia a textura se hace igual, pero sin borrar nada
+          cambiar(gxc, "    if (dropDraw()) return;\n    if (!isCopyDest(phys(c.r[3]))) {",
+                  "    const bool sub = lmSubvista;\n    lmSubvista = false;\n    if (dropDraw()) return;\n    if (!isCopyDest(phys(c.r[3]))) {")
+          cambiar(gxc, "    GXCopyTex(hostp(c.r[3]), GXBool(c.r[4]));\n",
+                  "    GXCopyTex(hostp(c.r[3]), sub ? GX_FALSE : GXBool(c.r[4]));\n")
+
+          # Destellos que se ven a traves de los objetos (fn_801798E8)
           cambiar(gxc, "GXHLE(GXBegin) {\n    if (dropDraw()) return;\n",
                   """GXHLE(GXBegin) {
-              lmtraza::saltando = false;
+              lmSaltando = false;
               if (dropDraw()) return;
-              if (!lmDatos.empty()) {
-                  log("[hud] datos%s", lmDatos.c_str());
-                  lmDatos.clear();
-              }
-              if (sProj.type == GX_ORTHOGRAPHIC) {
-                  const int n = ++lmtraza::numero;
-                  if (hudTraceOn()) log("[hud] f%u pieza2d %d", sDiagFrame, n);
-                  if (lmtraza::sin2d || n == lmtraza::cual) {
-                      lmtraza::saltando = true;
-                      return;
-                  }
+              if (port::settings().video.lmSinDestellos && c.lr == 0x801798E8u) {
+                  lmSaltando = true;
+                  return;
               }
           """)
           cambiar(gxc, "    if (dropDraw()) [[unlikely]] return;\n    if (sHeld.active)",
-                  '    if (lmtraza::saltando) [[unlikely]] return;\n    if (dropDraw()) [[unlikely]] return;\n    if (sInBegin && lmDatos.size() < 600 && hudTraceOn()) {\n        char b[16];\n        std::snprintf(b, sizeof(b), " %X/%d", v, size);\n        lmDatos += b;\n    }\n    if (sHeld.active)')
-          cambiar(gxc, "GXHLE(GXCallDisplayList) {\n",
-                  "GXHLE(GXCallDisplayList) {\n    lmtraza::saltando = false;\n    if (lmtraza::sin3d) return;\n")
-          cambiar(gxc, "GXHLE(GXCopyDisp) {\n",
-                  "GXHLE(GXCopyDisp) {\n    lmtraza::saltando = false;\n    lmtraza::numero = 0;\n")
-          cambiar("src/recomp/menu.cpp", "extern bool sinCuadroZ; }\n",
-                  "extern bool sinCuadroZ; extern bool sin2d; extern bool sin3d; extern int cual; }\n")
-          cambiar("src/recomp/menu.cpp", '    recomp::menu::Checkbox("Quitar cuadro de profundidad", &recomp::lmtraza::sinCuadroZ);\n',
-                  '    recomp::menu::Checkbox("Ocultar todo el 2D", &recomp::lmtraza::sin2d);\n    recomp::menu::Checkbox("Ocultar modelos 3D", &recomp::lmtraza::sin3d);\n    ImGui::SliderInt("Ocultar pieza 2D", &recomp::lmtraza::cual, 0, 40);\n')
+                  "    if (lmSaltando) [[unlikely]] return;\n    if (dropDraw()) [[unlikely]] return;\n    if (sHeld.active)")
+          cambiar(gxc, "GXHLE(GXCallDisplayList) {\n", "GXHLE(GXCallDisplayList) {\n    lmSaltando = false;\n")
+          cambiar(gxc, "GXHLE(GXCopyDisp) {\n", "GXHLE(GXCopyDisp) {\n    lmSaltando = false;\n    lmSubvista = false;\n")
 
-          # Buscador por mitades: que modelo dibuja el rectangulo negro
-          cambiar(gxc, "bool saltando = false;\n",
-                  "bool saltando = false;\nbool buscando = false;\nint desdeDl = 0, hastaDl = 0, totalDl = 0, numDl = 0;\n")
-          cambiar(gxc, "    lmtraza::saltando = false;\n    if (lmtraza::sin3d) return;\n",
-                  """    lmtraza::saltando = false;
-              const int i = lmtraza::numDl++;
-              if (hudTraceOn()) log("[hud] f%u modelo %d dir %08X tam %u %s", sDiagFrame, i, c.r[3], c.r[4], guestChain(c).c_str());
-              if (lmtraza::sin3d) return;
-              if (lmtraza::buscando && i >= lmtraza::desdeDl && i < (lmtraza::desdeDl + lmtraza::hastaDl + 1) / 2) return;
-          """)
-          cambiar(gxc, "    lmtraza::numero = 0;\n",
-                  "    lmtraza::numero = 0;\n    if (lmtraza::numDl > 0) lmtraza::totalDl = lmtraza::numDl;\n    lmtraza::numDl = 0;\n")
-          cambiar("src/recomp/menu.cpp", "extern int cual; }\n",
-                  "extern int cual; extern bool buscando; extern int desdeDl, hastaDl, totalDl, numDl; }\n")
-          cambiar("src/recomp/menu.cpp",
-                  '    recomp::menu::Checkbox("Ocultar todo el 2D", &recomp::lmtraza::sin2d);\n    recomp::menu::Checkbox("Ocultar modelos 3D", &recomp::lmtraza::sin3d);\n    ImGui::SliderInt("Ocultar pieza 2D", &recomp::lmtraza::cual, 0, 40);\n',
-                  """    {
-                  namespace t = recomp::lmtraza;
-                  bool cambio = false;
-                  if (ImGui::Button("Empezar busqueda")) {
-                      t::buscando = true;
-                      t::desdeDl = 0;
-                      t::hastaDl = t::totalDl;
-                      cambio = true;
-                  }
-                  if (t::buscando) {
-                      const int medio = (t::desdeDl + t::hastaDl + 1) / 2;
-                      ImGui::Text("Oculto: %d a %d  (quedan %d)", t::desdeDl, medio - 1, t::hastaDl - t::desdeDl);
-                      if (t::hastaDl - t::desdeDl > 1) {
-                          if (ImGui::Button("Desaparecio")) {
-                              t::hastaDl = medio;
-                              cambio = true;
-                          }
-                          if (ImGui::Button("Sigue ahi")) {
-                              t::desdeDl = medio;
-                              cambio = true;
-                          }
-                      } else {
-                          ImGui::Text("FIN: modelo %d. Se fue el rectangulo?", t::desdeDl);
-                      }
-                      if (ImGui::Button("Terminar busqueda")) t::buscando = false;
-                  }
-                  if (cambio) std::printf("[busca] desde %d hasta %d de %d\\n", t::desdeDl, t::hastaDl, t::totalDl);
-              }
-          """)
+          cambiar("src/recomp/menu.cpp", '    ImGui::SeparatorText("Rendimiento (Redmi)");\n',
+                  '    ImGui::SeparatorText("Correcciones graficas (Redmi)");\n    sDirty |= recomp::menu::Checkbox("Quitar rectangulo negro", &v.lmSinSubvista);\n    sDirty |= recomp::menu::Checkbox("Quitar destellos que traspasan", &v.lmSinDestellos);\n    ImGui::SeparatorText("Rendimiento (Redmi)");\n')
 
-          # El registro espera a que el juego este dibujando la escena (no con el menu abierto)
-          cambiar(gxc, "int desdeDl = 0, hastaDl = 0, totalDl = 0, numDl = 0;\n",
-                  "int desdeDl = 0, hastaDl = 0, totalDl = 0, numDl = 0;\nunsigned desde = 0;\nint buenos = 0;\n")
-          cambiar(gxc, """    if (lmtraza::pedido) {
-                  lmtraza::pedido = false;
-                  desde = sDiagFrame + 90;
-                  log("[hud] registro pedido: empieza en el cuadro %u", desde);
-              }
-              if (sDiagFrame >= desde && sDiagFrame < desde + 6) return true;
-          """, """    if (lmtraza::desde != 0) desde = lmtraza::desde;
-              if (sDiagFrame >= desde && sDiagFrame < desde + 4) return true;
-          """)
-          cambiar(gxc, "    lmtraza::numero = 0;\n",
-                  """    lmtraza::numero = 0;
-              if (lmtraza::pedido) {
-                  lmtraza::buenos = lmtraza::numDl > 50 ? lmtraza::buenos + 1 : 0;
-                  if (lmtraza::buenos >= 20) {
-                      lmtraza::pedido = false;
-                      lmtraza::buenos = 0;
-                      lmtraza::desde = sDiagFrame + 1;
-                      log("[hud] registro de la escena desde el cuadro %u (%d modelos)", lmtraza::desde, lmtraza::numDl);
-                  }
-              }
-          """)
+          # Android 10: variables por hilo nativas en vez de emuladas
+          cambiar("packaging/android/AndroidManifest.xml", 'android:minSdkVersion="28"', 'android:minSdkVersion="29"')
+          cambiar("tools/android/build_apk.sh", "--min-sdk-version 28", "--min-sdk-version 29")
+          cambiar("tools/android/build_apk.sh", "--min-api 28", "--min-api 29")
 
-          # Rectangulo negro: omitir la vista pequena que el juego dibuja en medio de la pantalla
-          # (fn_800116CC, llamada desde 80011738) para una copia a media resolucion
-          cambiar("src/port/settings.h", "    bool lmSalto = true;\n", "    bool lmSalto = true;\n    bool lmSinSubvista = true;\n")
-          cambiar("src/port/settings.cpp", 'flag("video", "lm_salto_cuadros", v.lmSalto),',
-                  'flag("video", "lm_salto_cuadros", v.lmSalto),\n        flag("video", "lm_sin_subvista", v.lmSinSubvista),')
-          cambiar(gxc, "unsigned zop = 0;\n", "unsigned zop = 0;\nbool subvista = false;\nbool avisoSubvista = false;\n")
-          cambiar(gxc, "    return gx::g_discardDraws || (port::settings().video.lmSinSombras",
-                  "    return lmtraza::subvista || gx::g_discardDraws || (port::settings().video.lmSinSombras")
-          cambiar(gxc, "    sVp.wd = farg(c, 3);\n",
-                  """    sVp.wd = farg(c, 3);
-              lmtraza::subvista = port::settings().video.lmSinSubvista && farg(c, 3) < 600.0f && farg(c, 4) < 440.0f &&
-                                  guestChain(c).find("<80011738<") != std::string::npos;
-              if (lmtraza::subvista && !lmtraza::avisoSubvista) {
-                  lmtraza::avisoSubvista = true;
-                  log("[sub] vista recortada omitida: %.0f %.0f %.0f %.0f", farg(c, 1), farg(c, 2), farg(c, 3), farg(c, 4));
-              }
-          """)
-          # La copia de esa vista se hace igual (la textura debe existir), pero sin borrar nada
-          cambiar(gxc, "    if (dropDraw()) return;\n    if (!isCopyDest(phys(c.r[3]))) {",
-                  "    const bool sub = lmtraza::subvista;\n    lmtraza::subvista = false;\n    if (dropDraw()) return;\n    if (!isCopyDest(phys(c.r[3]))) {")
-          cambiar(gxc, "    GXCopyTex(hostp(c.r[3]), GXBool(c.r[4]));\n",
-                  "    GXCopyTex(hostp(c.r[3]), sub ? GX_FALSE : GXBool(c.r[4]));\n")
-          cambiar(gxc, "    lmtraza::numero = 0;\n", "    lmtraza::numero = 0;\n    lmtraza::subvista = false;\n")
-          cambiar("src/recomp/menu.cpp", '    ImGui::SeparatorText("Rectangulo negro (prueba)");\n',
-                  '    ImGui::SeparatorText("Rectangulo negro (prueba)");\n    sDirty |= recomp::menu::Checkbox("Quitar rectangulo negro", &v.lmSinSubvista);\n')
-
-          # Ocultar los dibujos 3D sueltos (GXBegin con perspectiva), todos o por tipo de llamada
-          cambiar(gxc, "unsigned zop = 0;\n", "unsigned zop = 0;\nbool sueltos = false;\nint tipo = 0;\n")
-          cambiar(gxc, "static std::string lmDatos;\n",
-                  "static std::string lmDatos;\nstatic std::vector<std::string> lmTipos;\n")
-          cambiar(gxc, "    if (sProj.type == GX_ORTHOGRAPHIC) {\n        const int n = ++lmtraza::numero;",
-                  """    if (sProj.type != GX_ORTHOGRAPHIC && (lmtraza::sueltos || lmtraza::tipo != 0)) {
-                  std::string clave = guestChain(c).substr(0, 26);
-                  size_t k = 0;
-                  while (k < lmTipos.size() && lmTipos[k] != clave) k++;
-                  if (k == lmTipos.size() && k < 64) {
-                      lmTipos.push_back(clave);
-                      log("[tipo] %d = %s", int(k) + 1, clave.c_str());
-                  }
-                  if (lmtraza::sueltos || int(k) + 1 == lmtraza::tipo) {
-                      lmtraza::saltando = true;
-                      return;
-                  }
-              }
-              if (sProj.type == GX_ORTHOGRAPHIC) {
-                  const int n = ++lmtraza::numero;""")
-          cambiar("src/recomp/menu.cpp", "extern int desdeDl, hastaDl, totalDl, numDl; }\n",
-                  "extern int desdeDl, hastaDl, totalDl, numDl; extern bool sueltos; extern int tipo; }\n")
-          cambiar("src/recomp/menu.cpp", '    ImGui::SeparatorText("Rectangulo negro (prueba)");\n',
-                  '    ImGui::SeparatorText("Luz que traspasa (prueba)");\n    ImGui::Checkbox("Ocultar dibujos sueltos 3D", &recomp::lmtraza::sueltos);\n    ImGui::SliderInt("Ocultar tipo 3D", &recomp::lmtraza::tipo, 0, 20);\n    ImGui::SeparatorText("Rectangulo negro (prueba)");\n')
 
           # El aviso de "arranques no terminados" no cabe en la pantalla y sus botones quedan fuera:
           # en Android se arranca normal sin preguntar
           cambiar("src/port/recovery.cpp", "    if (!offer) return;\n",
                   "    if (!offer) return;\n#ifdef __ANDROID__\n    say(\"[recovery] starting normally (sin aviso en Android)\");\n    return;\n#endif\n")
-
-          # Destellos que se ven a traves de los objetos (tipo 3 de la prueba: fn_801798E8): no dibujarlos
-          cambiar("src/port/settings.h", "    bool lmSinSubvista = true;\n", "    bool lmSinSubvista = true;\n    bool lmSinDestellos = true;\n")
-          cambiar("src/port/settings.cpp", 'flag("video", "lm_sin_subvista", v.lmSinSubvista),',
-                  'flag("video", "lm_sin_subvista", v.lmSinSubvista),\n        flag("video", "lm_sin_destellos", v.lmSinDestellos),')
-          cambiar(gxc, "    if (sProj.type != GX_ORTHOGRAPHIC && (lmtraza::sueltos || lmtraza::tipo != 0)) {",
-                  "    if (port::settings().video.lmSinDestellos && c.lr == 0x801798E8u) {\n        lmtraza::saltando = true;\n        return;\n    }\n    if (sProj.type != GX_ORTHOGRAPHIC && (lmtraza::sueltos || lmtraza::tipo != 0)) {")
-          cambiar("src/recomp/menu.cpp", '    ImGui::SeparatorText("Luz que traspasa (prueba)");\n',
-                  '    ImGui::SeparatorText("Luz que traspasa (prueba)");\n    sDirty |= recomp::menu::Checkbox("Quitar destellos que traspasan", &v.lmSinDestellos);\n')
 
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
@@ -492,6 +350,7 @@ jobs:
           set -o pipefail
           tools/android/build.sh \
             -DANDROID_ABI=armeabi-v7a \
+            -DANDROID_PLATFORM=android-29 \
             -DAURORA_DAWN_PROVIDER=package \
             -DAURORA_DAWN_PACKAGE_URL="file://$RUNNER_TEMP/dawn/dawn-android-arm.tar.gz" \
             2>&1 | tee compilar.log
