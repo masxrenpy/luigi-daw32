@@ -439,6 +439,36 @@ jobs:
           cambiar("src/recomp/menu.cpp", '    ImGui::SeparatorText("Rectangulo negro (prueba)");\n',
                   '    ImGui::SeparatorText("Rectangulo negro (prueba)");\n    sDirty |= recomp::menu::Checkbox("Quitar rectangulo negro", &v.lmSinSubvista);\n')
 
+          # Ocultar los dibujos 3D sueltos (GXBegin con perspectiva), todos o por tipo de llamada
+          cambiar(gxc, "unsigned zop = 0;\n", "unsigned zop = 0;\nbool sueltos = false;\nint tipo = 0;\n")
+          cambiar(gxc, "static std::string lmDatos;\n",
+                  "static std::string lmDatos;\nstatic std::vector<std::string> lmTipos;\n")
+          cambiar(gxc, "    if (sProj.type == GX_ORTHOGRAPHIC) {\n        const int n = ++lmtraza::numero;",
+                  """    if (sProj.type != GX_ORTHOGRAPHIC && (lmtraza::sueltos || lmtraza::tipo != 0)) {
+                  std::string clave = guestChain(c).substr(0, 26);
+                  size_t k = 0;
+                  while (k < lmTipos.size() && lmTipos[k] != clave) k++;
+                  if (k == lmTipos.size() && k < 64) {
+                      lmTipos.push_back(clave);
+                      log("[tipo] %d = %s", int(k) + 1, clave.c_str());
+                  }
+                  if (lmtraza::sueltos || int(k) + 1 == lmtraza::tipo) {
+                      lmtraza::saltando = true;
+                      return;
+                  }
+              }
+              if (sProj.type == GX_ORTHOGRAPHIC) {
+                  const int n = ++lmtraza::numero;""")
+          cambiar("src/recomp/menu.cpp", "extern int desdeDl, hastaDl, totalDl, numDl; }\n",
+                  "extern int desdeDl, hastaDl, totalDl, numDl; extern bool sueltos; extern int tipo; }\n")
+          cambiar("src/recomp/menu.cpp", '    ImGui::SeparatorText("Rectangulo negro (prueba)");\n',
+                  '    ImGui::SeparatorText("Luz que traspasa (prueba)");\n    ImGui::Checkbox("Ocultar dibujos sueltos 3D", &recomp::lmtraza::sueltos);\n    ImGui::SliderInt("Ocultar tipo 3D", &recomp::lmtraza::tipo, 0, 20);\n    ImGui::SeparatorText("Rectangulo negro (prueba)");\n')
+
+          # El aviso de "arranques no terminados" no cabe en la pantalla y sus botones quedan fuera:
+          # en Android se arranca normal sin preguntar
+          cambiar("src/port/recovery.cpp", "    if (!offer) return;\n",
+                  "    if (!offer) return;\n#ifdef __ANDROID__\n    say(\"[recovery] starting normally (sin aviso en Android)\");\n    return;\n#endif\n")
+
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
           PY
