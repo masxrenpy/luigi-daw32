@@ -284,6 +284,31 @@ jobs:
                   'log("[frame] %u presents, %u retraces", presents, viRetraceCount());',
                   'log("[frame] %u presents, %u retraces, %u logicos", presents, viRetraceCount(), skip::guestFrames());')
 
+          # Diagnostico del rectangulo negro
+          gxc = "src/recomp/hle_gx.cpp"
+          cambiar(gxc, "namespace recomp {\nnamespace {",
+                  "namespace recomp::lmtraza {\nbool pedido = false;\nbool sinCuadroZ = false;\nunsigned zop = 0;\n}\n\nnamespace recomp {\nnamespace {")
+          cambiar(gxc, "return gx::g_discardDraws || (port::settings().video.lmSinSombras && rd32(VA(0x804D8080)) != 0);",
+                  "return gx::g_discardDraws || (port::settings().video.lmSinSombras && rd32(VA(0x804D8080)) != 0) ||\n           (lmtraza::sinCuadroZ && lmtraza::zop != 0);")
+          cambiar(gxc, "static bool hudTraceOn() {\n",
+                  """static bool hudTraceOn() {
+              static u32 desde = ~0u - 16;
+              if (lmtraza::pedido) {
+                  lmtraza::pedido = false;
+                  desde = sDiagFrame + 90;
+                  log("[hud] registro pedido: empieza en el cuadro %u", desde);
+              }
+              if (sDiagFrame >= desde && sDiagFrame < desde + 6) return true;
+          """)
+          cambiar(gxc, '    indNoteDraw(c, "begin");\n    sInBegin = true;',
+                  '    if (hudTraceOn())\n        log("[hud] f%u begin prim %u n %u tipo %u vp(%.0f,+%.0f) z %u %s", sDiagFrame, c.r[3], c.r[5], unsigned(sProj.type),\n            sVp.left, sVp.wd, lmtraza::zop, guestChain(c).c_str());\n    indNoteDraw(c, "begin");\n    sInBegin = true;')
+          cambiar(gxc, "GXHLE(GXSetZTexture) { GXSetZTexture(GXZTexOp(c.r[3]), GXTexFmt(c.r[4]), c.r[5]); }",
+                  'GXHLE(GXSetZTexture) {\n    lmtraza::zop = c.r[3];\n    if (hudTraceOn()) log("[hud] f%u ztexture op %u fmt %u %s", sDiagFrame, c.r[3], c.r[4], guestChain(c).c_str());\n    GXSetZTexture(GXZTexOp(c.r[3]), GXTexFmt(c.r[4]), c.r[5]);\n}')
+          cambiar("src/recomp/menu.cpp", "namespace aurora::gx { extern int lm_luces_max; }\n",
+                  "namespace aurora::gx { extern int lm_luces_max; }\nnamespace recomp::lmtraza { extern bool pedido; extern bool sinCuadroZ; }\n")
+          cambiar("src/recomp/menu.cpp", '    ImGui::SeparatorText("Rendimiento (Redmi)");\n',
+                  '    ImGui::SeparatorText("Rectangulo negro (prueba)");\n    recomp::menu::Checkbox("Quitar cuadro de profundidad", &recomp::lmtraza::sinCuadroZ);\n    if (ImGui::Button("Registrar dibujos")) recomp::lmtraza::pedido = true;\n    ImGui::SeparatorText("Rendimiento (Redmi)");\n')
+
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
           PY
