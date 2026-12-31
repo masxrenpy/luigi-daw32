@@ -309,6 +309,39 @@ jobs:
           cambiar("src/recomp/menu.cpp", '    ImGui::SeparatorText("Rendimiento (Redmi)");\n',
                   '    ImGui::SeparatorText("Rectangulo negro (prueba)");\n    recomp::menu::Checkbox("Quitar cuadro de profundidad", &recomp::lmtraza::sinCuadroZ);\n    if (ImGui::Button("Registrar dibujos")) recomp::lmtraza::pedido = true;\n    ImGui::SeparatorText("Rendimiento (Redmi)");\n')
 
+          # Buscar la pieza que dibuja el rectangulo negro
+          cambiar(gxc, "unsigned zop = 0;\n",
+                  "unsigned zop = 0;\nbool sin2d = false;\nbool sin3d = false;\nint cual = 0;\nint numero = 0;\nbool saltando = false;\n")
+          cambiar(gxc, "static bool hudTraceOn() {\n",
+                  "static std::string lmDatos;\nstatic bool hudTraceOn() {\n")
+          cambiar(gxc, "GXHLE(GXBegin) {\n    if (dropDraw()) return;\n",
+                  """GXHLE(GXBegin) {
+              lmtraza::saltando = false;
+              if (dropDraw()) return;
+              if (!lmDatos.empty()) {
+                  log("[hud] datos%s", lmDatos.c_str());
+                  lmDatos.clear();
+              }
+              if (sProj.type == GX_ORTHOGRAPHIC) {
+                  const int n = ++lmtraza::numero;
+                  if (hudTraceOn()) log("[hud] f%u pieza2d %d", sDiagFrame, n);
+                  if (lmtraza::sin2d || n == lmtraza::cual) {
+                      lmtraza::saltando = true;
+                      return;
+                  }
+              }
+          """)
+          cambiar(gxc, "    if (dropDraw()) [[unlikely]] return;\n    if (sHeld.active)",
+                  '    if (lmtraza::saltando) [[unlikely]] return;\n    if (dropDraw()) [[unlikely]] return;\n    if (sInBegin && lmDatos.size() < 600 && hudTraceOn()) {\n        char b[16];\n        std::snprintf(b, sizeof(b), " %X/%d", v, size);\n        lmDatos += b;\n    }\n    if (sHeld.active)')
+          cambiar(gxc, "GXHLE(GXCallDisplayList) {\n",
+                  "GXHLE(GXCallDisplayList) {\n    lmtraza::saltando = false;\n    if (lmtraza::sin3d) return;\n")
+          cambiar(gxc, "GXHLE(GXCopyDisp) {\n",
+                  "GXHLE(GXCopyDisp) {\n    lmtraza::saltando = false;\n    lmtraza::numero = 0;\n")
+          cambiar("src/recomp/menu.cpp", "extern bool sinCuadroZ; }\n",
+                  "extern bool sinCuadroZ; extern bool sin2d; extern bool sin3d; extern int cual; }\n")
+          cambiar("src/recomp/menu.cpp", '    recomp::menu::Checkbox("Quitar cuadro de profundidad", &recomp::lmtraza::sinCuadroZ);\n',
+                  '    recomp::menu::Checkbox("Ocultar todo el 2D", &recomp::lmtraza::sin2d);\n    recomp::menu::Checkbox("Ocultar modelos 3D", &recomp::lmtraza::sin3d);\n    ImGui::SliderInt("Ocultar pieza 2D", &recomp::lmtraza::cual, 0, 40);\n')
+
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
           PY
