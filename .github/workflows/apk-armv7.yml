@@ -469,6 +469,15 @@ jobs:
           cambiar("src/port/recovery.cpp", "    if (!offer) return;\n",
                   "    if (!offer) return;\n#ifdef __ANDROID__\n    say(\"[recovery] starting normally (sin aviso en Android)\");\n    return;\n#endif\n")
 
+          # Destellos que se ven a traves de los objetos (tipo 3 de la prueba: fn_801798E8): no dibujarlos
+          cambiar("src/port/settings.h", "    bool lmSinSubvista = true;\n", "    bool lmSinSubvista = true;\n    bool lmSinDestellos = true;\n")
+          cambiar("src/port/settings.cpp", 'flag("video", "lm_sin_subvista", v.lmSinSubvista),',
+                  'flag("video", "lm_sin_subvista", v.lmSinSubvista),\n        flag("video", "lm_sin_destellos", v.lmSinDestellos),')
+          cambiar(gxc, "    if (sProj.type != GX_ORTHOGRAPHIC && (lmtraza::sueltos || lmtraza::tipo != 0)) {",
+                  "    if (port::settings().video.lmSinDestellos && c.lr == 0x801798E8u) {\n        lmtraza::saltando = true;\n        return;\n    }\n    if (sProj.type != GX_ORTHOGRAPHIC && (lmtraza::sueltos || lmtraza::tipo != 0)) {")
+          cambiar("src/recomp/menu.cpp", '    ImGui::SeparatorText("Luz que traspasa (prueba)");\n',
+                  '    ImGui::SeparatorText("Luz que traspasa (prueba)");\n    sDirty |= recomp::menu::Checkbox("Quitar destellos que traspasan", &v.lmSinDestellos);\n')
+
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
           PY
