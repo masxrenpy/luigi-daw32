@@ -221,10 +221,10 @@ jobs:
           # Conservar los nombres de funciones para poder medir el rendimiento
           cambiar("tools/android/build_apk.sh", "bin/llvm-strip \\", "bin/llvm-strip --strip-debug \\")
 
-          # Rendimiento: dibujar siempre a media resolucion (0.5x)
+          # Rendimiento: dibujar siempre a resolucion reducida (0.75x)
           cambiar("src/recomp/menu.cpp",
                   'VISetFrameBufferScale(float(rs));\n    std::printf("[settings] render resolution %dx\\n", rs);',
-                  'VISetFrameBufferScale(0.5f);\n    std::printf("[settings] render resolution 0.5x (fija)\\n");')
+                  'VISetFrameBufferScale(0.75f);\n    std::printf("[settings] render resolution 0.75x (fija)\\n");')
 
           # Rendimiento: usar el conversor de audio de SDL (el filtro propio costaba un 8% de CPU)
           cambiar("src/recomp/audio_out.cpp", "as.sincResampler", "false")
@@ -247,8 +247,8 @@ jobs:
           }""")
           cambiar("src/recomp/menu.cpp", "#include <string>\n",
                   "#include <string>\nnamespace aurora::gx { extern int lm_luces_max; }\n")
-          cambiar("src/recomp/menu.cpp", "    VISetFrameBufferScale(0.5f);",
-                  "    const int lmL = port::settings().video.lmLuces;\n    aurora::gx::lm_luces_max = lmL == 1 ? 2 : lmL == 2 ? 0 : 8;\n    VISetFrameBufferScale(0.5f);")
+          cambiar("src/recomp/menu.cpp", "    VISetFrameBufferScale(0.75f);",
+                  "    const int lmL = port::settings().video.lmLuces;\n    aurora::gx::lm_luces_max = lmL == 1 ? 2 : lmL == 2 ? 0 : 8;\n    VISetFrameBufferScale(0.75f);")
           cambiar("src/recomp/menu.cpp", '    ImGui::SeparatorText("Resolution and display");\n',
                   """    ImGui::SeparatorText("Rendimiento (Redmi)");
               sDirty |= recomp::menu::Checkbox("Sin sombras", &v.lmSinSombras);
@@ -259,6 +259,30 @@ jobs:
               }
               ImGui::SeparatorText("Resolution and display");
           """)
+
+          # Salto de cuadros: la logica corre en todos, se dibuja uno de cada dos
+          cambiar("src/port/settings.h", "    bool lmSinSombras = false;",
+                  "    bool lmSalto = true;\n    bool lmSinSombras = false;")
+          cambiar("src/port/settings.cpp", 'flag("video", "lm_sin_sombras", v.lmSinSombras),',
+                  'flag("video", "lm_salto_cuadros", v.lmSalto),\n        flag("video", "lm_sin_sombras", v.lmSinSombras),')
+          cambiar("src/recomp/skip.cpp", '#include "recomp/menu.h"\n',
+                  '#include "recomp/menu.h"\n#include "port/settings.h"\n')
+          cambiar("src/recomp/skip.cpp",
+                  "    gx::g_discardDraws = false;\n    sNewBatch = true;\n    return false;",
+                  """    sNewBatch = true;
+              if (port::settings().video.lmSalto) {
+                  const bool oculto = gx::g_discardDraws;  // el cuadro que acaba de terminar no se dibujo
+                  gx::g_discardDraws = !oculto;
+                  return oculto;
+              }
+              gx::g_discardDraws = false;
+              return false;""")
+          cambiar("src/recomp/menu.cpp", '    ImGui::SeparatorText("Rendimiento (Redmi)");\n',
+                  '    ImGui::SeparatorText("Rendimiento (Redmi)");\n    sDirty |= recomp::menu::Checkbox("Salto de cuadros", &v.lmSalto);\n')
+          # Registrar tambien los cuadros de logica, para medir la velocidad real del juego
+          cambiar("src/recomp/frame.cpp",
+                  'log("[frame] %u presents, %u retraces", presents, viRetraceCount());',
+                  'log("[frame] %u presents, %u retraces, %u logicos", presents, viRetraceCount(), skip::guestFrames());')
 
           # Seguir compilando tras un error, para verlos todos de una vez
           cambiar("tools/android/build.sh", "--target LuigisMansionRecomp", "--target LuigisMansionRecomp -- -k 0")
